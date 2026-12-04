@@ -89,6 +89,40 @@ export interface FrontmatterRead {
 
 const MANIFEST_FIELDS = ['roots', 'maxDescriptionLength'] as const
 
+/**
+ * Markdown a skills root carries to explain itself rather than to be loaded. The
+ * catalog treats every flat document under a root as a skill, so without this list a
+ * root's own README turns the gate red on the day that root is declared — and the
+ * message names the README instead of a skill, which reads as a false alarm.
+ */
+const NON_SKILL_DOCUMENTS = new Set(['readme.md', 'agents.md', 'index.md', 'changelog.md'])
+
+/** Whether a flat file under a skill root is a skill document rather than a note about the root. */
+export function isFlatSkillDocument(name: string): boolean {
+  const lower = name.toLowerCase()
+  return lower.endsWith('.md') && !NON_SKILL_DOCUMENTS.has(lower)
+}
+
+/**
+ * Whether a candidate root holds a document this gate would scan: a directory package
+ * (`<name>/SKILL.md`) or a flat one (`<name>.md`) that is not a note about the root.
+ * The bootstrap seed calls this, so "declared root" and "scannable root" are the same
+ * set; an absent or empty root answers false.
+ */
+export function holdsSkillDocument(absRoot: string): boolean {
+  if (!existsSync(absRoot) || !statSync(absRoot).isDirectory()) return false
+  for (const entry of readdirSync(absRoot, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue
+    if (entry.isDirectory()) {
+      const skillFile = resolve(absRoot, entry.name, 'SKILL.md')
+      if (existsSync(skillFile) && statSync(skillFile).isFile()) return true
+    } else if (entry.isFile() && isFlatSkillDocument(entry.name)) {
+      return true
+    }
+  }
+  return false
+}
+
 function relativePath(value: unknown, what: string): { path?: string; error?: string } {
   if (typeof value !== 'string' || value.trim() === '') return { error: `${what} must be a non-empty string` }
   const normalized = value.replace(/\\/g, '/').replace(/\/+$/, '')
@@ -169,7 +203,7 @@ export function scanCatalog(root: string, manifest: SkillCatalogManifest): Catal
         }
         continue
       }
-      if (entry.isFile() && entry.name.endsWith('.md')) {
+      if (entry.isFile() && isFlatSkillDocument(entry.name)) {
         documents.push({ path: `${relRoot}/${entry.name}` })
       }
     }

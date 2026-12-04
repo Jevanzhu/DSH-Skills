@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, test } from 'node:test'
-import { findLinkViolations, markdownFiles } from './verify-md-links.ts'
+import { markdownFiles } from './markdown.ts'
+import { findLinkViolations } from './verify-md-links.ts'
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'verify-md-links.ts')
 

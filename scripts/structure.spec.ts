@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, test } from 'node:test'
 
@@ -131,5 +131,46 @@ describe('every shipped gate runs when it is invoked', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+describe('the test surface is registered', () => {
+  /** Spec files a walk finds, as repository-relative paths with forward slashes. */
+  function specsOnDisk(): string[] {
+    const found: string[] = []
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (entry.name.startsWith('.') || entry.name === 'node_modules') continue
+        const abs = join(dir, entry.name)
+        if (entry.isDirectory()) walk(abs)
+        else if (entry.isFile() && entry.name.endsWith('.spec.ts')) found.push(relative(REPO_ROOT, abs).replaceAll('\\', '/'))
+      }
+    }
+    for (const tree of ['skills', 'scripts']) {
+      const abs = join(REPO_ROOT, tree)
+      if (existsSync(abs)) walk(abs)
+    }
+    return found.sort()
+  }
+
+  /** Paths present in one list and absent from the other; the gap this test prevents. */
+  function unregistered(disk: readonly string[], listed: readonly string[]): string[] {
+    return disk.filter(path => !listed.includes(path))
+  }
+
+  test('every spec on disk is named by the npm test script', () => {
+    // A spec that is not listed runs nowhere: the file exists, reviewers see it, and the
+    // suite never reports on it. Both directions matter — a listed path with no file is
+    // the same silent gap seen from the other side.
+    const listed = (JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')) as { scripts: { test: string } })
+      .scripts.test.split(/\s+/).filter(entry => entry.endsWith('.spec.ts')).sort()
+    const disk = specsOnDisk()
+    assert.ok(disk.length >= 10, `expected the shipped specs, found ${disk.length}`)
+    assert.deepEqual(unregistered(disk, listed), [], 'these spec files exist but npm test never runs them')
+    assert.deepEqual(unregistered(listed, disk), [], 'npm test names these specs but no file exists')
+  })
+
+  test('the check sees an unregistered spec, so the green above is not blindness', () => {
+    const disk = ['skills/x/scripts/a.spec.ts', 'skills/x/scripts/b.spec.ts']
+    assert.deepEqual(unregistered(disk, ['skills/x/scripts/a.spec.ts']), ['skills/x/scripts/b.spec.ts'])
   })
 })

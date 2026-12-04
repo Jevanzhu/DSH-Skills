@@ -177,6 +177,68 @@ describe('bootstrapping a fresh repository', () => {
     assert.match(out, /verify-skill-catalog: .*declares no skill roots; nothing to check/)
   })
 
+  test('declares the skill root the repository installs the skill into', () => {
+    // A repository that keeps the skill in its own tree (the standard project-level
+    // install) reads its description in the client's catalog on every session, so the
+    // budget check must exist there on installation day — not in a manifest someone
+    // remembers to fill in later. With no skill document under any candidate root, the
+    // seed stays `{}` and the note says how to declare one.
+    const withSkill = tracked()
+    mkdirSync(join(withSkill, '.agents/skills/demo-recipe'), { recursive: true })
+    // The root also explains itself; a note is not a skill, and the seed must not make
+    // the gate read it as one with a missing frontmatter block.
+    writeFileSync(join(withSkill, '.agents/skills/README.md'), '# Skills\n\nOne directory per skill.\n')
+    writeFileSync(
+      join(withSkill, '.agents/skills/demo-recipe/SKILL.md'),
+      '---\nname: demo-recipe\ndescription: Routes demo tasks to the demo references.\n---\n\n# Demo recipe\n',
+    )
+    const seeded = spawnSync(process.execPath, [BOOTSTRAP, '--target', withSkill], { encoding: 'utf8' })
+    assert.equal(seeded.status, 0, String(seeded.stderr))
+    assert.deepEqual(JSON.parse(readFileSync(join(withSkill, 'scripts/harness/skill-catalog.manifest.json'), 'utf8')), {
+      roots: ['.agents/skills'],
+    })
+    assert.match(seeded.stdout ?? '', /skill-catalog checks \.agents\/skills/)
+
+    const green = spawnSync(process.execPath, [join(withSkill, 'scripts/harness/run-gates.ts'), 'text', '--stream'], {
+      cwd: withSkill,
+      encoding: 'utf8',
+    })
+    assert.equal(green.status, 0, `${green.stdout ?? ''}${green.stderr ?? ''}`)
+    assert.match(`${green.stdout ?? ''}${green.stderr ?? ''}`, /1 skill across 1 root, every frontmatter name is loadable and every description fits 500/)
+  })
+
+  test('a root holding only its own notes is not declared', () => {
+    // Declaring it would ask the gate to scan a root with nothing to scan, which the
+    // fail-closed rule reports as an error — on the day the harness was installed.
+    const notesOnly = tracked()
+    mkdirSync(join(notesOnly, '.agents/skills'), { recursive: true })
+    writeFileSync(join(notesOnly, '.agents/skills/README.md'), '# Skills\n')
+    const seeded = spawnSync(process.execPath, [BOOTSTRAP, '--target', notesOnly], { encoding: 'utf8' })
+    assert.equal(seeded.status, 0, String(seeded.stderr))
+    assert.deepEqual(JSON.parse(readFileSync(join(notesOnly, 'scripts/harness/skill-catalog.manifest.json'), 'utf8')), {})
+    assert.match(seeded.stdout ?? '', /declares no skill roots yet/)
+  })
+
+  test('the declared root bites: an over-budget description turns the copied gate red', () => {
+    // The positive seed above proves the declaration is written; this proves it is
+    // load-bearing. Without the red half, a seed that declared nothing would look
+    // identical from the outside.
+    const overBudget = tracked()
+    mkdirSync(join(overBudget, '.agents/skills/demo-recipe'), { recursive: true })
+    writeFileSync(
+      join(overBudget, '.agents/skills/demo-recipe/SKILL.md'),
+      `---\nname: demo-recipe\ndescription: ${'x'.repeat(501)}\n---\n\n# Demo recipe\n`,
+    )
+    const seeded = spawnSync(process.execPath, [BOOTSTRAP, '--target', overBudget], { encoding: 'utf8' })
+    assert.equal(seeded.status, 0, String(seeded.stderr))
+    const red = spawnSync(process.execPath, [join(overBudget, 'scripts/harness/run-gates.ts'), 'text', '--stream'], {
+      cwd: overBudget,
+      encoding: 'utf8',
+    })
+    assert.equal(red.status, 1)
+    assert.match(`${red.stdout ?? ''}${red.stderr ?? ''}`, /over the 500-character budget/)
+  })
+
   test('seeds comment rules against the measured tree, never against a guessed root', () => {
     // The verifiers were just copied into scripts/, so that root is measured as
     // present and scanned deliberately; a source tree would join the list, and a

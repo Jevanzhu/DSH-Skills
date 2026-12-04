@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, test } from 'node:test'
-import { parseManifest } from './verify-skill-catalog.ts'
+import { isFlatSkillDocument, parseManifest } from './verify-skill-catalog.ts'
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'verify-skill-catalog.ts')
 const MANIFEST = 'scripts/harness/skill-catalog.manifest.json'
@@ -248,5 +248,36 @@ describe('--list', () => {
       'skills/broken/SKILL.md',
       'skills/flat-one.md',
     ])
+  })
+})
+describe('a skills root that explains itself', () => {
+  test('skips a README alongside a real skill, and still reports the skill', () => {
+    // A skills root is a directory a human also reads; asking it to carry no README is a
+    // rule nobody follows. The catalog must read the note as prose, not as a skill whose
+    // frontmatter is missing — otherwise declaring the root turns the gate red on day one.
+    const result = run(catalogRepo({ 'skills/README.md': '# Skills\n\nDrop a skill directory here.\n' }))
+    assert.equal(result.status, 0, combined(result))
+    assert.match(combined(result), /2 skills across 1 root/)
+  })
+
+  test('a root holding only a README has nothing to scan, and says so', () => {
+    const root = mkdtempSync(join(tmpdir(), 'harness-skill-catalog-'))
+    roots.push(root)
+    write(root, MANIFEST, manifestText())
+    write(root, 'skills/README.md', '# Skills\n')
+    const result = run(root)
+    assert.equal(result.status, 1)
+    assert.match(combined(result), /holds no skill document/)
+  })
+})
+
+describe('conventional notes are not skills', () => {
+  test('the exempt list covers the names a documentation habit produces', () => {
+    for (const name of ['README.md', 'readme.md', 'AGENTS.md', 'INDEX.md', 'CHANGELOG.md']) {
+      assert.equal(isFlatSkillDocument(name), false, `${name} must not be read as a skill`)
+    }
+    for (const name of ['alpha.md', 'beta.SKILL.md']) {
+      assert.equal(isFlatSkillDocument(name), true, `${name} is a flat skill document`)
+    }
   })
 })

@@ -1,7 +1,8 @@
 /**
  * Scaffold the governance skeleton in a target repository: the Agent Note lifecycle
  * tree, an empty frozen-archive manifest, a doc-budget manifest measured from the
- * target's real files, and a copy of the bundled verifiers.
+ * target's real files, a skill-catalog manifest that declares the roots the target
+ * itself ships, and a copy of the bundled verifiers.
  *
  * Verifiers are COPIED, never referenced: a gate must run in a fresh clone and in CI
  * without this skill installed. Re-run with `--force` to refresh the copies after
@@ -18,6 +19,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { BASELINE_REL } from './baseline.ts'
 import { countDocWords } from './doc-words.ts'
+import { holdsSkillDocument } from './verify-skill-catalog.ts'
 // Type-only: stripped at run time, so the single-skill layout — which carries the
 // aliases beside this script, with no sibling directory to resolve — never loads this
 // path. Turning it into a runtime import would break that layout.
@@ -133,6 +135,13 @@ const COMMENT_HYGIENE_STARTER = {
  * declares that root itself, and the seed does not guess it.
  */
 const TEST_SCAN_CANDIDATES = ['test', 'tests', '__tests__']
+
+/**
+ * Roots a repository may keep its own skills in, for the skill-catalog seed. Only a
+ * root that already holds a skill document is declared: the gate fails closed on a
+ * declared root with nothing to scan, so the seed measures instead of guessing.
+ */
+const SKILL_ROOT_CANDIDATES = ['.agents/skills', '.dsh/skills']
 
 /** Standing docs the budget manifest measures on first run. */
 const BUDGET_CANDIDATES = ['AGENTS.md', 'docs/AGENTS.md', 'README.md', 'docs/architecture.md']
@@ -508,15 +517,27 @@ with gates that die on MODULE_NOT_FOUND. Re-copy the whole skill directory
     notes.push('doc-claims.manifest.json declares no claims yet; when a document states a number or a list a command can measure (how many gates, which directories), declare the claim so a stale copy fails the gate')
   }
 
-  // 9. Seed the skill-catalog manifest empty. `{}` declares no skill roots, so the gate
-  // stays quiet in a repository that ships no skills; a repository that keeps skills of
-  // its own declares their root and gets the name and description checks.
+  // 9. Seed the skill-catalog manifest from the roots this repository actually ships. A
+  // repository that installs the skill into its own tree would otherwise seed `{}` and
+  // the catalog gate would stay silent on the very description a client reads — the
+  // check exists on day one instead of waiting to be remembered. With no skill document
+  // under any candidate root, `{}` is the honest answer: the skill lives in a client's
+  // user-level root, where this repository's gates cannot see or govern it.
   const catalogPath = join(options.target, HARNESS_DIR, 'skill-catalog.manifest.json')
   if (existsSync(catalogPath) && !options.resetManifests) {
     skipped.push(relative(options.target, catalogPath))
   } else {
-    write(join(HARNESS_DIR, 'skill-catalog.manifest.json'), '{}\n', options.resetManifests)
-    notes.push('skill-catalog.manifest.json declares no skill roots yet, which is the normal state when the skill lives in a client user-level root. Declare a root only when this repository ships skills of its own, so the gate checks their names and description budgets')
+    const roots = SKILL_ROOT_CANDIDATES.filter(candidate => holdsSkillDocument(join(options.target, candidate)))
+    if (roots.length === 0) {
+      write(join(HARNESS_DIR, 'skill-catalog.manifest.json'), '{}\n', options.resetManifests)
+      notes.push(`skill-catalog.manifest.json declares no skill roots yet: no skill document sits under ${SKILL_ROOT_CANDIDATES.join(' or ')}, which is the normal state when the skill lives in a client user-level root. Declare a root when this repository ships skills of its own, so the gate checks their names and description budgets`)
+    } else {
+      // The budget stays out of the seed on purpose: the gate's default is the client's
+      // own catalog limit, and writing a number here would be a second declaration that
+      // drifts the moment either side changes. The note says where to tighten it.
+      write(join(HARNESS_DIR, 'skill-catalog.manifest.json'), `${JSON.stringify({ roots }, null, 2)}\n`, options.resetManifests)
+      notes.push(`skill-catalog checks ${roots.join(', ')}: every skill document there must carry a kebab-case name matching its directory and a description that fits the catalog budget (declare maxDescriptionLength here if your client truncates below the default)`)
+    }
   }
 
   // 10. Write the starter templates on the first scaffold only. The starters are

@@ -39,6 +39,12 @@ export interface Gate {
   env?: Record<string, string | undefined>
   /** Part of the fast documentation subset that needs no build. */
   quick?: boolean
+  /**
+   * Wall-clock budget for this gate. A gate that exceeds it is killed, together with
+   * the process group it started on POSIX, and reported as failed. A hanging child
+   * would otherwise hang the whole run — and CI waits forever rather than reporting.
+   */
+  timeoutMs?: number
   /** Failure is reported but does not fail the run. */
   allowFailure?: boolean
 }
@@ -52,6 +58,8 @@ export interface GateResult {
   status: GateStatus
   /** Why this gate never ran, when `status` is `skipped`. */
   skipReason?: string
+  /** The gate was killed for exceeding its budget rather than exiting on its own. */
+  timedOut?: boolean
   exitCode: number | null
   durationMs: number
   output: string
@@ -118,9 +126,27 @@ function unmetNeeds(gate: Gate, settled: ReadonlyMap<string, GateResult>): strin
   })
 }
 
-/** Spawn one gate and buffer its combined output. */
+/** Default wall-clock budget for one gate when the table does not declare one. */
+export const DEFAULT_GATE_TIMEOUT_MS = 300_000
+
+/**
+ * Kill a gate and everything it started. On POSIX the child leads its own process
+ * group (see `detached` below), so a negative pid reaches the whole tree; on Windows
+ * there is no group to signal and `kill` is the terminator.
+ */
+function killGate(child: ReturnType<typeof spawn>): void {
+  try {
+    if (process.platform !== 'win32' && child.pid !== undefined) process.kill(-child.pid, 'SIGKILL')
+    else child.kill('SIGKILL')
+  } catch {
+    // The gate may have exited between the timeout firing and this kill.
+  }
+}
+
+/** Spawn one gate, buffer its combined output, and enforce its time budget. */
 function runGate(gate: Gate): Promise<GateResult> {
   const startedAt = Date.now()
+  const timeoutMs = gate.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS
   return new Promise(resolve => {
     const child = spawn(gate.command, gate.args, {
       env: { ...process.env, ...gate.env },
@@ -129,26 +155,29 @@ function runGate(gate: Gate): Promise<GateResult> {
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let output = ''
+    let settled = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const settle = (status: GateStatus, exitCode: number | null, timedOut = false, tail = ''): void => {
+      if (settled) return
+      settled = true
+      if (timer !== undefined) clearTimeout(timer)
+      resolve({
+        gate,
+        status,
+        exitCode,
+        durationMs: Date.now() - startedAt,
+        output: `${output}${tail}`,
+        ...timedOut ? { timedOut: true } : {},
+      })
+    }
+    timer = setTimeout(() => {
+      killGate(child)
+      settle('failed', null, true, `\nrun-gates: ${gate.id} exceeded ${timeoutMs} ms and was killed\n`)
+    }, timeoutMs)
     child.stdout?.on('data', (chunk: Buffer) => { output += chunk.toString() })
     child.stderr?.on('data', (chunk: Buffer) => { output += chunk.toString() })
-    child.on('error', (error: Error) => {
-      resolve({
-        gate,
-        status: 'failed',
-        exitCode: null,
-        durationMs: Date.now() - startedAt,
-        output: `${output}${error.message}\n`,
-      })
-    })
-    child.on('close', (code: number | null) => {
-      resolve({
-        gate,
-        status: code === 0 ? 'passed' : 'failed',
-        exitCode: code,
-        durationMs: Date.now() - startedAt,
-        output,
-      })
-    })
+    child.on('error', (error: Error) => settle('failed', null, false, `${error.message}\n`))
+    child.on('close', (code: number | null) => settle(code === 0 ? 'passed' : 'failed', code))
   })
 }
 
@@ -249,6 +278,7 @@ export function runFailed(results: readonly GateResult[]): boolean {
 export function formatGateReason(result: GateResult): string {
   if (result.status === 'passed') return 'passed'
   if (result.status === 'skipped') return `skipped (${result.skipReason ?? 'no reason recorded'})`
+  if (result.timedOut === true) return `killed after ${result.gate.timeoutMs ?? DEFAULT_GATE_TIMEOUT_MS} ms`
   return result.exitCode === null ? 'failed to start' : `failed with exit code ${result.exitCode}`
 }
 

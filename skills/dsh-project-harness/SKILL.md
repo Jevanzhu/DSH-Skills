@@ -1,22 +1,23 @@
 ---
 name: dsh-project-harness
-version: 0.1.13
+version: 0.1.14
 display_name: 决策记录与工程治理门禁
 display_name_en: DSH Project Harness
 description: >-
-  Decision records and executable engineering gates in one skill — 决策记录 / ADR /
-  设计文档 / 技术方案 / 归档 / 文档管理 / 文档链 / 活账 / 工程规范 / 代码评审 /
-  注释卫生 / 门禁 / 质量体系 / AGENTS.md / 测试可靠性 / 测试量 / 派活. Use when writing or
-  auditing decision records (.agents/notes, archiving), setting up repository rules
-  and gates, enforcing doc budgets, landing review reports, reviewing a PR, or
-  dispatching sub-agents.
+  评审 PR 与 diff、代码评审、审查交付、写提案与已实施记录（ADR）、归档决策、bootstrap
+  初始化门禁、定文档层级与字数预算、加门禁接 CI、判测试量与测试可靠性、派 subagent —— 决策记录 /
+  设计文档 / 技术方案 / 活账 / 文档链 / 注释卫生 / AGENTS.md / 质量体系 / 派活。Decision records
+  and executable gates in one skill: ADR and frozen archiving, doc hierarchy and budgets, PR
+  review, Markdown and catalog gates, test volume, agent dispatch. Use when reviewing a PR or
+  delivery, writing or auditing decision records, bootstrapping the gates, or setting
+  repository rules.
 description_zh: >-
-  单一技能同时承载决策记录与工程治理门禁：决策记录（ADR）的格式、生命周期、双语配对与冻结归档；文档层级与字数预算、Markdown 门禁、bootstrap 脚手架、统一 gate runner、代码评审、测试可靠性、测试量与停手、agent 派发纪律。
+  单一技能同时承载决策记录与工程治理门禁：评审 PR 与交付、决策记录（ADR）的格式与生命周期、归档、文档层级与字数预算、bootstrap 初始化、Markdown 与技能目录门禁、测试量与测试可靠性、agent 派发纪律。
 description_en: >-
-  Decision records and executable engineering gates in one skill: ADR format,
-  lifecycle, bilingual pairing and frozen archiving; documentation hierarchy and
-  word budgets, Markdown gates, bootstrap scaffolding, a unified gate runner, code
-  review, test reliability and test volume, agent dispatch discipline.
+  Decision records and executable gates in one skill: reviewing PRs and deliveries,
+  ADR format and lifecycle, archiving, documentation hierarchy and word budgets,
+  bootstrap scaffolding, Markdown and skill-catalog gates, test volume and
+  reliability, agent dispatch discipline.
 ---
 
 # DSH Project Harness
@@ -38,6 +39,7 @@ description_en: >-
 | 任务 | 先读 |
 |---|---|
 | 写提案、已实施或否决记录 | [references/format.md](references/format.md)、[references/classification.md](references/classification.md) |
+| 评审 diff、审 PR、交付审计、写评审结论 | [references/review.md](references/review.md)、[references/doc-lifecycle.md](references/doc-lifecycle.md) |
 | 归档、封存、删旧笔记 | [references/archiving.md](references/archiving.md) |
 | 启用双语配对 | [references/bilingual.md](references/bilingual.md) |
 | 写、迁、归档任何文档 | [references/doc-lifecycle.md](references/doc-lifecycle.md) |
@@ -46,6 +48,7 @@ description_en: >-
 | 派活、审计、通读 | [references/agent-work.md](references/agent-work.md) |
 | 加门禁、接 CI、核对宣称值 | [references/gates.md](references/gates.md) |
 | 换客户端、技能没生效 | [references/client-loading.md](references/client-loading.md) |
+| 初次装门禁、bootstrap 初始化 | [references/bootstrap.md](references/bootstrap.md) |
 
 文档任务的交付面按 doc-lifecycle 的槽位落，仓根和临时工作目录不算交付；落位与索引、活账在同一改动里更新（细节只在 doc-lifecycle 写一遍）。
 
@@ -209,7 +212,7 @@ node <skill-dir>/scripts/bootstrap.ts --target <repo> --adopt
 
 ### 代码评审
 
-评审的目标排序是正确性、生命周期、安全、必需行为**先于**风格。`一条有据可依的阻断项胜过一串 nit`。关键的一条流程要求：先核实 PR 的真实 base 与 head，再看 diff。见 [references/review.md](references/review.md)。
+评审的目标排序是正确性、生命周期、安全、必需行为**先于**风格。`一条有据可依的阻断项胜过一串 nit`。关键的一条流程要求：先核实 PR 的真实 base 与 head，再看 diff。评审的产物是**落档的评审结论**——通过、有条件通过（条件逐条进活账）或退回（理由进活账）；只把意见留在对话里等于没评。见 [references/review.md](references/review.md)。
 
 ### 测试：写不写、跑多少、怎么修
 
@@ -238,6 +241,8 @@ node scripts/verify-agent-note-format.ts --write    # 重录配对的一致性�
 node scripts/verify-archived-agent-notes.ts        # 归档三件套、封存哈希、基线比对
 node scripts/verify-archived-agent-notes.ts --write # 封存新增归档（只追加）
 ```
+
+仓级门禁与 note 门禁都由 [scripts/run-gates.ts](scripts/run-gates.ts) 的三种模式聚合：`text`（文本面全部）、`doc-quick`（文本面加 note 三道）、`check-all`（全量，是加你自己的 build 与测试门的地方）。门表是唯一声明点，模式名就是 CI 里要固定的那个检查名。
 
 全部支持 `--root <path>`，不带参数时从 cwd 向上寻找含 `.git` 或 `.agents/notes` 的祖先目录。主语言与是否要求配对由 `.agents/notes/harness.json` 声明（字段 `primaryLanguage`、`pairedDocuments`）。新仓库的脚手架和门禁安装用本包的 `bootstrap.ts`。
 

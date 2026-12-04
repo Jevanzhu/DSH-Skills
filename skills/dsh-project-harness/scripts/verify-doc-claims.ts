@@ -187,6 +187,9 @@ function statedIn(documentText: string, pattern: string): number | undefined {
   return Number.isInteger(value) ? value : undefined
 }
 
+/** Wall-clock budget for one claim's source command; a hang must fail, not wait. */
+const CLAIM_COMMAND_TIMEOUT_MS = 120_000
+
 /** Check every declared claim against its source and its document. */
 export function checkClaims(root: string, claims: readonly Claim[]): ClaimResult[] {
   const results: ClaimResult[] = []
@@ -198,7 +201,15 @@ export function checkClaims(root: string, claims: readonly Claim[]): ClaimResult
       : undefined
     if (documentText === undefined) problems.push(`${claim.doc}: the document does not exist`)
 
-    const run = spawnSync(claim.command[0] ?? '', claim.command.slice(1), { cwd: root, encoding: 'utf8' })
+    const run = spawnSync(claim.command[0] ?? '', claim.command.slice(1), { cwd: root, encoding: 'utf8', timeout: CLAIM_COMMAND_TIMEOUT_MS })
+    if (run.error !== undefined) {
+      const reason = 'code' in run.error && run.error.code === 'ETIMEDOUT'
+        ? `the source command exceeded ${CLAIM_COMMAND_TIMEOUT_MS} ms and was killed`
+        : `the source command could not run (${run.error.message})`
+      problems.push(reason)
+      results.push({ claim, measured: claim.kind === 'count' ? 0 : [], problems })
+      continue
+    }
     if (run.status !== 0) {
       const reason = (run.stderr ?? '').trim().split('\n')[0] ?? ''
       problems.push(`the source command failed (exit ${String(run.status)}${reason === '' ? '' : `: ${reason}`})`)

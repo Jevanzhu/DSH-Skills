@@ -143,6 +143,27 @@ describe('gate scheduling', () => {
     assert.match(formatGateReason(results[0]!), /failed to start/)
   })
 
+  test('kills a gate that exceeds its budget and reports the kill', async () => {
+    // Without a budget the runner waits forever: CI hangs instead of reporting. The
+    // elapsed-time assertion is the half that proves the child was killed rather than
+    // exiting on its own, which a status check alone cannot tell apart.
+    const slow = gate('slow', 0, { args: ['-e', 'setTimeout(() => {}, 60000)'], timeoutMs: 150 })
+    const started = Date.now()
+    const results = await runGates([slow])
+    const elapsed = Date.now() - started
+    assert.equal(results[0]?.status, 'failed')
+    assert.equal(results[0]?.timedOut, true)
+    assert.match(results[0]?.output ?? '', /slow exceeded 150 ms and was killed/)
+    assert.match(formatGateReason(results[0]!), /killed after 150 ms/)
+    assert.ok(elapsed < 5000, `waited ${elapsed} ms for a killed gate`)
+  })
+
+  test('a gate inside its budget runs to completion', async () => {
+    const results = await runGates([gate('quick', 0, { timeoutMs: 10_000 })])
+    assert.equal(results[0]?.status, 'passed')
+    assert.equal(results[0]?.timedOut, undefined)
+  })
+
   test('throws on an invalid graph before spawning anything', async () => {
     await assert.rejects(
       runGates([gate('a', 0, { needs: ['ghost'] })]),

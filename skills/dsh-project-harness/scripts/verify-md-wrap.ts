@@ -12,8 +12,7 @@
 
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { proseLines } from './markdown.ts'
-import { markdownFiles } from './verify-md-links.ts'
+import { markdownFiles, proseLines } from './markdown.ts'
 import { isEntryPoint, resolveRepoRoot } from './harness-root.ts'
 import { reportBaseline, runBaselineGate } from './baseline.ts'
 
