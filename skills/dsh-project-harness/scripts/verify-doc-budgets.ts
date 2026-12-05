@@ -1,6 +1,7 @@
 /**
  * Enforce the word ceilings in `scripts/harness/doc-budgets.manifest.json`.
- * Missing files and invalid ceilings fail; `--list` reports current usage.
+ * Missing files, invalid ceilings, and declared paths that leave the repository fail;
+ * `--list` reports current usage.
  * Only listed standing docs are budgeted. Ceilings ratchet down with at least
  * 5% headroom; raising one requires the justification defined in `docs/AGENTS.md`.
  *
@@ -15,6 +16,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { countDocWords } from './doc-words.ts'
 import { isEntryPoint, resolveRepoRoot } from './harness-root.ts'
+import { insideRoot } from './manifest.ts'
 
 const MANIFEST_REL = 'scripts/harness/doc-budgets.manifest.json'
 
@@ -63,6 +65,14 @@ function main(): void {
       continue
     }
     const abs = resolve(root, path)
+    // A declared key is a repository-relative path. `C:/doc.md` resolves outside and
+    // reads a file the budget was never meant to bound, so the entry fails here rather
+    // than measuring something else.
+    if (!insideRoot(root, abs)) {
+      rows.push(`OUT   ${'—'.padStart(6)} / ${String(ceiling).padEnd(6)} ${path}`)
+      failures.push(`${path}: resolves outside the repository — a budget entry is a repository-relative path`)
+      continue
+    }
     if (!existsSync(abs)) {
       rows.push(`MISS  ${'—'.padStart(6)} / ${String(ceiling).padEnd(6)} ${path}`)
       failures.push(`${path}: budgeted file does not exist (renamed or deleted? update ${MANIFEST_REL} in the same change)`)

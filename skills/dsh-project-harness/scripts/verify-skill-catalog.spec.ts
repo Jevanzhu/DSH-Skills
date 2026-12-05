@@ -126,6 +126,7 @@ describe('the manifest itself', () => {
     assert.match(parseManifest('[]').error ?? '', /must be a JSON object/)
     assert.match(parseManifest('{"roots":"skills"}').error ?? '', /`roots` must be an array/)
     assert.match(parseManifest('{"roots":["../outside"]}').error ?? '', /without `\.\.`/)
+    assert.match(parseManifest('{"roots":["C:/x"]}').error ?? '', /drive letter/)
     assert.match(parseManifest('{"roots":["skills","skills"]}').error ?? '', /duplicate root "skills"/)
     assert.match(parseManifest('{"roots":["skills"],"maxDescriptionLength":0}').error ?? '', /must be a positive integer/)
     assert.match(parseManifest('{"roots":["skills"],"maxDescriptionLength":"500"}').error ?? '', /must be a positive integer/)

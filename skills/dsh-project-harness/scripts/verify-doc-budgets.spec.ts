@@ -73,6 +73,18 @@ describe('word-budget enforcement', () => {
     assert.match(result.output, /ceiling must be a positive integer, got 0/)
   })
 
+  test('fails a budget entry that resolves outside the repository', () => {
+    // A declared key is a repository-relative path. Resolving `../outside.md` reads a file
+    // the budget was never meant to bound, so the entry fails instead of measuring it.
+    const root = mkdtempSync(join(tmpdir(), 'harness-budgets-'))
+    roots.push(root)
+    mkdirSync(join(root, 'scripts/harness'), { recursive: true })
+    writeFileSync(join(root, MANIFEST_REL), `${JSON.stringify({ '../outside.md': 10 })}\n`)
+    const result = run(root)
+    assert.equal(result.code, 1)
+    assert.match(result.output, /resolves outside the repository/)
+  })
+
   test('--list reports usage without failing, so an editor can show it inline', () => {
     const result = run(fixture('# 示例\n\n这一段有十个汉字。\n', 5), ['--list'])
     assert.equal(result.code, 0, result.output)

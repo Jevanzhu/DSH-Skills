@@ -17,6 +17,7 @@ import {
   MODES,
   findDependencyCycle,
   formatGateReason,
+  printSummary,
   runFailed,
   runGates,
   validateGateGraph,
@@ -290,5 +291,33 @@ describe('the command line', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+})
+
+describe('the summary', () => {
+  /** A settled result with the fields the summary reads. */
+  function settled(id: string, status: 'passed' | 'failed', output: string) {
+    return { gate: { id, label: id, command: 'node', args: [] }, status, exitCode: status === 'passed' ? 0 : 1, durationMs: 1, output }
+  }
+
+  test('names the gates that passed without checking anything', () => {
+    // A gate whose manifest is {} exits 0 after saying "nothing to check". Counting it as
+    // a pass is right; letting the summary read the same as "checked and clean" is not,
+    // because then nothing downstream can tell a declaration from a check.
+    const lines: string[] = []
+    const original = console.log
+    console.log = (...args: unknown[]) => { lines.push(args.map(String).join(' ')) }
+    try {
+      printSummary([
+        settled('doc-index', 'passed', 'verify-doc-index: scripts/harness/doc-index.manifest.json declares no chain; nothing to check.'),
+        settled('comment-hygiene', 'passed', 'verify-comment-hygiene: 0 hits'),
+      ])
+    } finally {
+      console.log = original
+    }
+    const text = lines.join('\n')
+    assert.match(text, /1 passed without checking anything: doc-index/)
+    // Negative control: the gate that did scan is not named.
+    assert.doesNotMatch(text, /comment-hygiene,|: comment-hygiene/)
   })
 })

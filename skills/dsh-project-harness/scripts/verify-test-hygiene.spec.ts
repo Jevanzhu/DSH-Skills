@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { after, describe, test } from 'node:test'
-import { findHits, parseManifest } from './verify-test-hygiene.ts'
+import { findHits, isTestFile, parseManifest } from './verify-test-hygiene.ts'
 import { codeSurface } from './surface.ts'
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'verify-test-hygiene.ts')
@@ -180,6 +180,21 @@ describe('the test surface', () => {
   test('parses an empty declaration as empty, not as an error', () => {
     assert.equal(parseManifest('{}').empty, true)
     assert.match(parseManifest('[]').error ?? '', /must be a JSON object/)
+  })
+
+  test('rejects a scan root that leaves the repository', () => {
+    assert.match(parseManifest('{"scan":["C:/x"]}').error ?? '', /drive letter/)
+  })
+
+  test('keeps a fragment matching every extension, and stops at a backup', () => {
+    // The suffix is a fragment (`.test.`), so it must match `a.test.ts` and `a.test.mjs`
+    // alike. What must not match is a backup: `includes` read `a.test.mjs.bak` as a test
+    // and then reported "no assertion" about a file the gate was never pointed at.
+    assert.equal(isTestFile('test/a.test.ts', ['.test.', '.spec.']), true)
+    assert.equal(isTestFile('test/a.test.mjs', ['.test.', '.spec.']), true)
+    assert.equal(isTestFile('test/a.spec.js', ['.test.', '.spec.']), true)
+    assert.equal(isTestFile('test/a.test.mjs.bak', ['.test.', '.spec.']), false)
+    assert.equal(isTestFile('test/a.spec.ts.orig', ['.test.', '.spec.']), false)
   })
 })
 

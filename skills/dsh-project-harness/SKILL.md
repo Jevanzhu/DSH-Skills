@@ -1,6 +1,6 @@
 ---
 name: dsh-project-harness
-version: 0.1.14
+version: 0.1.15
 display_name: 决策记录与工程治理门禁
 display_name_en: DSH Project Harness
 description: >-

@@ -16,6 +16,7 @@ import { resolve } from 'node:path'
 import type { SourceLine } from './markdown.ts'
 import { proseLines, stripInlineCode } from './markdown.ts'
 import { isEntryPoint, resolveRepoRoot } from './harness-root.ts'
+import { parseManifestObject, relativePath } from './manifest.ts'
 
 const MANIFEST_REL = 'scripts/harness/doc-index.manifest.json'
 
@@ -62,10 +63,9 @@ function parseEntry(value: unknown): { entry?: DocIndexEntry; error?: string } {
   if (record.count !== undefined && typeof record.count !== 'boolean') {
     return { error: `entry ${JSON.stringify(dir)}: \`count\` must be a boolean` }
   }
-  const normalized = dir.replace(/\\/g, '/').replace(/\/+$/, '')
-  if (normalized.startsWith('/') || normalized.split('/').includes('..')) {
-    return { error: `entry ${JSON.stringify(dir)}: must be a relative path without \`..\`` }
-  }
+  const read = relativePath(dir, 'entry')
+  if (read.error !== undefined) return { error: read.error }
+  const normalized = read.path ?? ''
   const entry: DocIndexEntry = normalized === dir ? { dir } : { dir: normalized }
   if (record.count === true) entry.count = true
   return { entry }
@@ -73,28 +73,14 @@ function parseEntry(value: unknown): { entry?: DocIndexEntry; error?: string } {
 
 /** Parse the manifest text. `{}` is a deliberate "no chain declared". */
 export function parseManifest(text: string): ManifestRead {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch (error: unknown) {
-    return { error: `not valid JSON: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { error: 'must be a JSON object' }
-  }
-  const record = value as Record<string, unknown>
-  if (Object.keys(record).length === 0) return { empty: true }
-  for (const key of Object.keys(record)) {
-    if (!MANIFEST_FIELDS.includes(key as (typeof MANIFEST_FIELDS)[number])) {
-      return { error: `unknown field ${JSON.stringify(key)}` }
-    }
-  }
-  if (typeof record.index !== 'string' || record.index.trim() === '') {
-    return { error: '`index` must be a non-empty string' }
-  }
-  if (typeof record.scan !== 'string' || record.scan.trim() === '') {
-    return { error: '`scan` must be a non-empty string' }
-  }
+  const head = parseManifestObject(text, MANIFEST_FIELDS)
+  if (head.error !== undefined) return { error: head.error }
+  if (head.empty === true) return { empty: true }
+  const record = head.record ?? {}
+  const index = relativePath(record.index, '`index`')
+  if (index.error !== undefined) return { error: index.error }
+  const scan = relativePath(record.scan, '`scan`')
+  if (scan.error !== undefined) return { error: scan.error }
   if (!Array.isArray(record.entries)) return { error: '`entries` must be an array' }
   const entries: DocIndexEntry[] = []
   for (const raw of record.entries) {
@@ -107,7 +93,7 @@ export function parseManifest(text: string): ManifestRead {
     }
     entries.push(entry)
   }
-  return { manifest: { index: record.index, scan: record.scan, entries } }
+  return { manifest: { index: index.path ?? '', scan: scan.path ?? '', entries } }
 }
 
 /** Recursively count files under `abs`, ignoring hidden entries (`.gitkeep` included). */

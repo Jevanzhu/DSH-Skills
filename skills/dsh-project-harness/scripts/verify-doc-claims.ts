@@ -26,6 +26,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { proseLines } from './markdown.ts'
 import { isEntryPoint, resolveRepoRoot } from './harness-root.ts'
+import { parseManifestObject, relativePath } from './manifest.ts'
 
 const MANIFEST_REL = 'scripts/harness/doc-claims.manifest.json'
 
@@ -67,16 +68,8 @@ export interface ClaimResult {
 }
 
 const CLAIM_FIELDS = ['name', 'kind', 'doc', 'command', 'pattern', 'byLines', 'expect'] as const
+const MANIFEST_FIELDS = ['claims'] as const
 const EXPECTATIONS: readonly Expectation[] = ['equal', 'atLeast', 'atMost']
-
-function relativePath(value: unknown, what: string): { path?: string; error?: string } {
-  if (typeof value !== 'string' || value.trim() === '') return { error: `${what} must be a non-empty string` }
-  const normalized = value.replace(/\\/g, '/').replace(/\/+$/, '')
-  if (normalized.startsWith('/') || normalized.split('/').includes('..')) {
-    return { error: `${what} ${JSON.stringify(value)}: must be a relative path without \`..\`` }
-  }
-  return { path: normalized }
-}
 
 /** Number of capture groups in a pattern source. */
 function captureGroups(pattern: string): number {
@@ -141,20 +134,10 @@ function claimFrom(value: unknown): { claim?: Claim; error?: string } {
 
 /** Parse the manifest text. `{}` is a deliberate "no claims declared". */
 export function parseManifest(text: string): ManifestRead {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch (error: unknown) {
-    return { error: `not valid JSON: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { error: 'must be a JSON object' }
-  }
-  const record = value as Record<string, unknown>
-  if (Object.keys(record).length === 0) return { empty: true }
-  for (const key of Object.keys(record)) {
-    if (key !== 'claims') return { error: `unknown field ${JSON.stringify(key)}` }
-  }
+  const head = parseManifestObject(text, MANIFEST_FIELDS)
+  if (head.error !== undefined) return { error: head.error }
+  if (head.empty === true) return { empty: true }
+  const record = head.record ?? {}
   if (!Array.isArray(record.claims)) return { error: '`claims` must be an array (it may be empty)' }
   const claims: Claim[] = []
   for (const entry of record.claims) {

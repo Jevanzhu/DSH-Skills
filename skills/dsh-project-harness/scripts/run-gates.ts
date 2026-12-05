@@ -130,6 +130,14 @@ function unmetNeeds(gate: Gate, settled: ReadonlyMap<string, GateResult>): strin
 export const DEFAULT_GATE_TIMEOUT_MS = 300_000
 
 /**
+ * The line a gate prints when its declaration is `{}` and it therefore checks nothing.
+ * Every manifest gate says this before exiting 0, so the runner can tell "checked and
+ * clean" from "checked nothing" — a distinction the gates already spell out in their own
+ * output and the summary used to drop on the floor.
+ */
+const NOTHING_DECLARED = /nothing to check/
+
+/**
  * Kill a gate and everything it started. On POSIX the child leads its own process
  * group (see `detached` below), so a negative pid reaches the whole tree; on Windows
  * there is no group to signal and `kill` is the terminator.
@@ -249,7 +257,9 @@ export async function runGates(gates: readonly Gate[], options: RunGatesOptions 
         if (options.streamOutput) process.stdout.write(result.output)
         const blocking = result.status === 'failed' && gate.allowFailure !== true
         if (blocking && options.failFast === true) aborted.value = true
-        process.stdout.write(`${result.status === 'passed' ? 'PASS' : result.status === 'failed' ? 'FAIL' : 'SKIP'}  ${gate.id} (${(result.durationMs / 1000).toFixed(1)}s)\n`)
+        const verdict = result.status === 'passed' ? 'PASS' : result.status === 'failed' ? 'FAIL' : 'SKIP'
+        const declared = result.status === 'passed' && NOTHING_DECLARED.test(result.output) ? '  (nothing declared)' : ''
+        process.stdout.write(`${verdict}  ${gate.id} (${(result.durationMs / 1000).toFixed(1)}s)${declared}\n`)
       })
     }
 
@@ -288,6 +298,13 @@ export function printSummary(results: readonly GateResult[]): void {
   const failed = results.filter(result => result.status === 'failed').length
   const skipped = results.filter(result => result.status === 'skipped').length
   console.log(`\n${passed} passed, ${failed} failed, ${skipped} skipped`)
+  // A gate whose declaration is `{}` passes without looking at anything. Counting it as
+  // a pass is right — that is the state the adopter declared — but a summary that reads
+  // the same as "checked and clean" claims coverage the run does not have.
+  const idle = results.filter(result => result.status === 'passed' && NOTHING_DECLARED.test(result.output))
+  if (idle.length > 0) {
+    console.log(`  ${idle.length} passed without checking anything: ${idle.map(result => result.gate.id).join(', ')}`)
+  }
   for (const result of results) {
     if (result.status === 'passed') continue
     console.log(`  ${result.gate.id}: ${formatGateReason(result)}`)

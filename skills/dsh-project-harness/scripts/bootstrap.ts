@@ -75,6 +75,8 @@ const BASELINE_GATES: ReadonlyArray<readonly [gate: string, file: string]> = [
 const VERIFIER_FILES: readonly string[] = [
   // Shared by every gate.
   'harness-root.ts',
+  // The declaration-file reader every manifest gate shares.
+  'manifest.ts',
   // The shared scanners the text gates import.
   'surface.ts',
   'markdown.ts',

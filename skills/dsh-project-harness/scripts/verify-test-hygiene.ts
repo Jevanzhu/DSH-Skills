@@ -26,6 +26,7 @@ import { resolve } from 'node:path'
 import type { ScanSpec } from './surface.ts'
 import { codeSurface, scanSurface } from './surface.ts'
 import { isEntryPoint, resolveRepoRoot } from './harness-root.ts'
+import { parseManifestObject, relativePath } from './manifest.ts'
 import { reportBaseline, runBaselineGate } from './baseline.ts'
 
 const MANIFEST_REL = 'scripts/harness/test-hygiene.manifest.json'
@@ -78,34 +79,19 @@ function stringList(value: unknown, what: string, predicate: (entry: string) => 
 
 /** Parse the manifest text. `{}` is a deliberate "no test surface declared". */
 export function parseManifest(text: string): ManifestRead {
-  let value: unknown
-  try {
-    value = JSON.parse(text)
-  } catch (error: unknown) {
-    return { error: `not valid JSON: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return { error: 'must be a JSON object' }
-  }
-  const record = value as Record<string, unknown>
-  if (Object.keys(record).length === 0) return { empty: true }
-  for (const key of Object.keys(record)) {
-    if (!MANIFEST_FIELDS.includes(key as (typeof MANIFEST_FIELDS)[number])) {
-      return { error: `unknown field ${JSON.stringify(key)}` }
-    }
-  }
+  const head = parseManifestObject(text, MANIFEST_FIELDS)
+  if (head.error !== undefined) return { error: head.error }
+  if (head.empty === true) return { empty: true }
+  const record = head.record ?? {}
 
   if (!Array.isArray(record.scan) || record.scan.length === 0) {
     return { error: '`scan` must list at least one directory or file' }
   }
   const scan: string[] = []
   for (const entry of record.scan) {
-    if (typeof entry !== 'string' || entry.trim() === '') return { error: 'each `scan` entry must be a non-empty string' }
-    const normalized = entry.replace(/\\/g, '/').replace(/\/+$/, '')
-    if (normalized.startsWith('/') || normalized.split('/').includes('..')) {
-      return { error: `scan entry ${JSON.stringify(entry)}: must be a relative path without \`..\`` }
-    }
-    scan.push(normalized)
+    const parsed = relativePath(entry, 'each `scan` entry')
+    if (parsed.error !== undefined) return { error: parsed.error }
+    scan.push(parsed.path ?? '')
   }
 
   let extensions: string[] | undefined
@@ -139,7 +125,16 @@ export function parseManifest(text: string): ManifestRead {
 /** Whether a path is a test file by the declared (or default) suffixes. */
 export function isTestFile(path: string, suffixes: readonly string[]): boolean {
   const name = path.split('/').at(-1) ?? path
-  return suffixes.some(suffix => name.includes(suffix))
+  // A suffix is a fragment, not an extension: `.test.` has to match `a.test.ts` and
+  // `a.test.mjs` alike, so it need not END the name. What has to end is the marker: after
+  // the last match comes one extension, never another dotted segment. `a.test.mjs.bak` is
+  // a backup of a test, and reading it as a test reports "no assertion" about a file the
+  // gate was never pointed at — a red run with no defect behind it.
+  return suffixes.some(suffix => {
+    const at = name.lastIndexOf(suffix)
+    if (at === -1) return false
+    return /^[^./]*$/.test(name.slice(at + suffix.length))
+  })
 }
 
 /** The first non-space character of a call's first argument, or undefined when it has none. */

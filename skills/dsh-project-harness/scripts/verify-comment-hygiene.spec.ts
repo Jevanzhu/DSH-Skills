@@ -159,6 +159,7 @@ describe('the manifest itself', () => {
       [{ scan: ['src'], labels: [{ name: 'x', pattern: 'x' }], exceptions: [{ match: 'V8' }] }, /`reason` is required/],
       [{ scan: ['src'], labels: [{ name: 'x', pattern: 'x' }], anchors: [{ path: 'src/a.ts', text: 'x' }] }, /`pinnedBy` is required/],
       [{ scan: [], labels: [] }, /`scan` must list at least one/],
+      [{ scan: ['C:/x'], labels: [] }, /drive letter/],
     ]
     for (const [manifest, expected] of cases) {
       const result = run(repo({ 'src/a.ts': 'export const a = 1\n' }, manifest))

@@ -170,6 +170,12 @@ describe('the manifest itself', () => {
     assert.match(result.stderr ?? '', /docs\/GONE\.md: the document does not exist/)
   })
 
+  test('rejects a declared document path that leaves the repository', () => {
+    // The negative control for the shared path rule: a drive letter survives slash
+    // normalization, and resolve() then reads the document from outside the repository.
+    assert.match(parseManifest(JSON.stringify({ claims: [countClaim({ doc: 'C:/x.md' })] })).error ?? '', /drive letter/)
+  })
+
   test('rejects unknown fields and ill-formed claims', () => {
     const cases: Array<[unknown, RegExp]> = [
       [{ claims: [countClaim()], extra: 1 }, /unknown field "extra"/],

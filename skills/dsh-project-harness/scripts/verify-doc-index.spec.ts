@@ -107,6 +107,8 @@ describe('the manifest itself', () => {
     assert.match(parseManifest('nope').error ?? '', /not valid JSON/)
     assert.match(parseManifest(JSON.stringify({ index: INDEX, scan: 'docs', entries: [{ dir: 'a' }, { dir: 'a' }] })).error ?? '', /duplicate entry "a"/)
     assert.match(parseManifest(JSON.stringify({ index: INDEX, scan: 'docs', entries: [{ dir: '../x' }] })).error ?? '', /without `\.\.`/)
+    assert.match(parseManifest(JSON.stringify({ index: INDEX, scan: 'docs', entries: [{ dir: 'C:/x' }] })).error ?? '', /drive letter/)
+    assert.match(parseManifest(JSON.stringify({ index: INDEX, scan: 'C:/x', entries: [] })).error ?? '', /drive letter/)
   })
 })
 
